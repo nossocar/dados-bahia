@@ -1,4 +1,4 @@
-# Traz a Bahia de dados-nordeste para cá, uma vez só: a base publicada, a cópia do mês, a leitura inteira do Sicar e o diário. Confere byte a byte.
+# Traz a Bahia de dados-nordeste para cá, antes de a rotina diária começar aqui: a base publicada, a cópia do mês, a leitura inteira do Sicar e o diário. Confere byte a byte.
 name: Mudança
 on: workflow_dispatch
 permissions:
@@ -31,7 +31,7 @@ jobs:
           git checkout -q HEAD -- "$UF-*" && mkdir ../novo && mv $UF-* ../novo/ && cd ../novo
           git init -q -b leituras && git config user.name "nossocar[bot]" && git config user.email "nossocar@users.noreply.github.com"
           git add . && git commit -qm "Leitura inteira de $UF, trazida de dados-nordeste" && git ls-tree HEAD | diff - ../de.txt && echo "leitura: igual"
-          git push -q "https://x-access-token:$GH_TOKEN@github.com/$GH_REPO" leituras
+          if git fetch -q --depth 1 "https://github.com/$GH_REPO" leituras 2>/dev/null; then git diff --quiet FETCH_HEAD HEAD && echo "leitura: já estava aqui, igual"; else git push -q "https://x-access-token:$GH_TOKEN@github.com/$GH_REPO" leituras; fi
       - name: Diário
         run: |
           git clone -q --depth 1 "https://github.com/$DE" "$RUNNER_TEMP/d"
