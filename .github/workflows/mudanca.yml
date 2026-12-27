@@ -1,0 +1,40 @@
+# Traz a Bahia de dados-nordeste para cá, uma vez só: a base publicada, a cópia do mês, a leitura inteira do Sicar e o diário. Confere byte a byte.
+name: Mudança
+on: workflow_dispatch
+permissions:
+  contents: write
+env: { DE: nossocar/dados-nordeste, UF: BA, GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
+jobs:
+  mudar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - name: Bases publicadas
+        run: |
+          copia() {        # etiqueta, título, notas, quantas versões
+            gh release view "$1" >/dev/null 2>&1 || gh release create "$1" ${5:-} --title "$2" --notes "$3"
+            gh release view "$1" -R "$DE" --json assets --jq '.assets[] | [.name, .size, .digest] | @tsv' | grep -E "^(estado|site|mes)-$UF-" | sort > lista.txt
+            for tipo in estado site mes; do grep "^$tipo-" lista.txt | tail -"$4" || true; done | while IFS=$'\t' read -r nome tam dig; do
+              gh release download "$1" -R "$DE" -p "$nome" -D "$RUNNER_TEMP" --clobber
+              [ "$(stat -c %s "$RUNNER_TEMP/$nome")" = "$tam" ]; [ "sha256:$(sha256sum "$RUNNER_TEMP/$nome" | cut -d' ' -f1)" = "$dig" ]
+              gh release upload "$1" "$RUNNER_TEMP/$nome" --clobber; rm "$RUNNER_TEMP/$nome"
+              [ "$(gh release view "$1" --json assets --jq ".assets[] | select(.name == \"$nome\") | .digest")" = "$dig" ] && echo "$nome: igual"
+            done
+          }
+          copia estado "Bases publicadas" "Cada arquivo é a publicação completa de um estado, com o diário e as provas. Confira com: python -m nossocar verificar PASTA" 2
+          copia mensal "Uma base por mês" "A primeira publicação completa de cada estado em cada mês. Nunca é apagada." 99 --latest=false
+      - name: Leitura inteira do Sicar
+        run: |
+          git clone -q --depth 1 --filter=blob:none --no-checkout -b leituras "https://github.com/$DE" "$RUNNER_TEMP/l"
+          cd "$RUNNER_TEMP/l" && git ls-tree HEAD | grep -P "\t$UF-" > ../de.txt && test -s ../de.txt
+          git checkout -q HEAD -- "$UF-*" && mkdir ../novo && mv $UF-* ../novo/ && cd ../novo
+          git init -q -b leituras && git config user.name "nossocar[bot]" && git config user.email "nossocar@users.noreply.github.com"
+          git add . && git commit -qm "Leitura inteira de $UF, trazida de dados-nordeste" && git ls-tree HEAD | diff - ../de.txt && echo "leitura: igual"
+          git push -q "https://x-access-token:$GH_TOKEN@github.com/$GH_REPO" leituras
+      - name: Diário
+        run: |
+          git clone -q --depth 1 "https://github.com/$DE" "$RUNNER_TEMP/d"
+          mkdir -p diarios && cp -r "$RUNNER_TEMP/d/diarios/$UF" diarios/ && diff -r "$RUNNER_TEMP/d/diarios/$UF" "diarios/$UF"
+          git config user.name "nossocar[bot]" && git config user.email "nossocar@users.noreply.github.com"
+          git add diarios && { git diff --cached --quiet || git commit -qm "$UF: diário trazido de dados-nordeste, $(git -C "$RUNNER_TEMP/d" rev-parse HEAD)"; } && git push -q
